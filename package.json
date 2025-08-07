@@ -9,10 +9,10 @@
     "server": "nodemon server/index.js",
     "client": "cd client && npm start",
     "client:network": "cd client && npm run start:network",
-    "build": "cd client && npm run build",
+    "build": "cd client && npm install && npm run build",
     "start": "node server/index.js",
     "install-all": "npm install && cd client && npm install",
-    "vercel-build": "cd client && npm run build"
+    "vercel-build": "cd client && npm install && npm run build"
   },
   "keywords": ["video-calling", "webrtc", "react", "socket.io", "vercel"],
   "author": "",
