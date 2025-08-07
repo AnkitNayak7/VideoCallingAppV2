@@ -1,30 +1,30 @@
 @echo off
-echo 🌐 Starting Video Calling App with Network Access...
-
-echo 🔄 Stopping existing processes...
-taskkill /f /im node.exe >nul 2>&1
-taskkill /f /im npm.cmd >nul 2>&1
-
-echo ⏳ Waiting for processes to stop...
-timeout /t 2 /nobreak >nul
-
-echo 🌐 Starting server on port 3001...
-start "Server" cmd /k "npm run server"
-
-echo ⏳ Waiting for server to start...
-timeout /t 3 /nobreak >nul
-
-echo 🌐 Starting client on port 3000 with network access...
-start "Client" cmd /k "cd client && set HOST=0.0.0.0 && set PORT=3000 && npm start"
-
-echo ⏳ Waiting for client to start...
-timeout /t 5 /nobreak >nul
-
-echo ✅ App started successfully!
+echo Starting Video Calling App with Network Access...
 echo.
-echo 📋 Access URLs:
-echo    - Local: http://localhost:3000
-echo    - Network: http://192.168.29.139:3000
+
+REM Check if PowerShell is available
+powershell -Command "Get-Host" >nul 2>&1
+if %errorlevel% neq 0 (
+    echo Error: PowerShell is not available on this system.
+    echo Please install PowerShell or run the app manually.
+    pause
+    exit /b 1
+)
+
+REM Set environment variables for network access
+set HOST=0.0.0.0
+set PORT=3000
+
+echo Starting server on 0.0.0.0:3001...
+echo Starting client on 0.0.0.0:3000...
 echo.
-echo 🎯 You can now access the app from other devices!
-pause
+
+REM Run the PowerShell script
+powershell -ExecutionPolicy Bypass -File "%~dp0start-network.ps1"
+
+REM If the script exits with an error, pause to show the error
+if %errorlevel% neq 0 (
+    echo.
+    echo Script exited with error code %errorlevel%
+    pause
+)

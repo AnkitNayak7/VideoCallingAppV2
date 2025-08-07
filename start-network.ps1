@@ -2,14 +2,28 @@
 
 Write-Host "🚀 Starting Video Calling App with network access..." -ForegroundColor Green
 
-Write-Host "📡 Starting server with network access..." -ForegroundColor Yellow
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "npm run server" -WindowStyle Normal
+# Stop any existing processes
+Write-Host "🛑 Stopping existing processes..." -ForegroundColor Yellow
+Get-Process -Name "node" -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Seconds 2
 
-Write-Host "🌐 Starting client with network access..." -ForegroundColor Yellow
+# Start server with network access
+Write-Host "📡 Starting server on 0.0.0.0:3001..." -ForegroundColor Yellow
+$serverProcess = Start-Process powershell -ArgumentList "-NoExit", "-Command", "npm run server" -WindowStyle Normal -PassThru
+
+# Wait for server to start
+Start-Sleep -Seconds 3
+
+# Start client with network access
+Write-Host "🌐 Starting client on 0.0.0.0:3000..." -ForegroundColor Yellow
 Set-Location client
 $env:HOST = "0.0.0.0"
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "npm start" -WindowStyle Normal
+$env:PORT = "3000"
+$clientProcess = Start-Process powershell -ArgumentList "-NoExit", "-Command", "npm start" -WindowStyle Normal -PassThru
 Set-Location ..
+
+# Wait for client to start
+Start-Sleep -Seconds 5
 
 Write-Host ""
 Write-Host "✅ Both server and client are starting..." -ForegroundColor Green

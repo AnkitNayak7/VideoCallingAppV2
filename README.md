@@ -13,6 +13,7 @@ A real-time video calling application built with React, Node.js, Socket.IO, and 
 - ✅ Modern UI with beautiful gradients and animations
 - ✅ Automatic room management
 - ✅ WebRTC peer-to-peer connections
+- ✅ **Network access support (0.0.0.0)**
 
 ## Prerequisites
 
@@ -73,28 +74,49 @@ A real-time video calling application built with React, Node.js, Socket.IO, and 
 
 To access the application from other devices on the same network:
 
-1. **Windows:**
-   ```bash
-   start-network.bat
-   ```
+#### **Option 1: Automated Network Access (Recommended)**
 
-2. **Mac/Linux:**
-   ```bash
-   chmod +x start-network.sh
-   ./start-network.sh
-   ```
+**Windows:**
+```bash
+start-network.bat
+```
 
-3. **Manual setup:**
-   ```bash
-   # Terminal 1 - Start server with network access
-   npm run server
-   
-   # Terminal 2 - Start client with network access
-   cd client
-   set HOST=0.0.0.0 && npm start  # Windows
-   # OR
-   HOST=0.0.0.0 npm start         # Mac/Linux
-   ```
+**Mac/Linux:**
+```bash
+chmod +x start-network.sh
+./start-network.sh
+```
+
+#### **Option 2: Manual Network Access**
+
+**Windows:**
+```bash
+# Terminal 1 - Start server with network access
+npm run server
+
+# Terminal 2 - Start client with network access
+cd client
+set HOST=0.0.0.0
+set PORT=3000
+npm start
+```
+
+**Mac/Linux:**
+```bash
+# Terminal 1 - Start server with network access
+npm run server
+
+# Terminal 2 - Start client with network access
+cd client
+HOST=0.0.0.0 PORT=3000 npm start
+```
+
+#### **Option 3: Using npm scripts**
+
+```bash
+# Start both server and client with network access
+npm run dev:network
+```
 
 4. **Find your local IP address:**
    - **Windows:** `ipconfig` (look for "IPv4 Address")
@@ -124,6 +146,7 @@ To access the application from other devices on the same network:
 
 1. **Open the application**
    - Development: http://localhost:3000
+   - Network Access: http://[YOUR_LOCAL_IP]:3000
    - Production: Your deployed URL
 
 2. **Join a call**
@@ -148,6 +171,7 @@ Create a `.env` file in the root directory:
 # Server Configuration
 PORT=3001
 NODE_ENV=development
+HOST=0.0.0.0
 
 # Client Configuration
 REACT_APP_SERVER_URL=http://localhost:3001
@@ -201,6 +225,12 @@ VideoCallingApp/
 - CORS configuration
 - Environment-based URL validation
 
+### Network Access
+- **Server:** Runs on `0.0.0.0:3001` for network access
+- **Client:** Runs on `0.0.0.0:3000` for network access
+- **Automatic IP detection:** Uses `window.location.hostname` for server connection
+- **Cross-platform support:** Works on Windows, Mac, and Linux
+
 ## Browser Support
 
 - Chrome 60+
@@ -226,6 +256,11 @@ VideoCallingApp/
    - Ensure camera is not in use by another application
    - Check browser console for errors
    - Try different browser
+
+4. **Network access not working**
+   - Check if ports 3000 and 3001 are open in firewall
+   - Ensure both devices are on the same network
+   - Try using the automated network scripts
 
 ### Development Tips
 

@@ -8,25 +8,44 @@ require('dotenv').config();
 
 const app = express();
 const server = http.createServer(app);
+
+// Configure Socket.IO for Vercel
 const io = socketIo(server, {
   cors: {
     origin: process.env.NODE_ENV === 'production' 
-      ? process.env.REACT_APP_PRODUCTION_URL 
-      : true, // Allow all origins in development for local network access
-    methods: ["GET", "POST"]
-  }
+      ? [process.env.REACT_APP_PRODUCTION_URL, process.env.VERCEL_URL]
+      : true, // Allow all origins in development
+    methods: ["GET", "POST"],
+    credentials: true
+  },
+  transports: ['websocket', 'polling']
 });
 
 // Middleware
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      scriptSrc: ["'self'", "'unsafe-eval'"],
+      connectSrc: ["'self'", "wss:", "ws:", "https:", "http:"],
+      mediaSrc: ["'self'", "blob:"],
+      imgSrc: ["'self'", "data:", "blob:"],
+    },
+  },
+}));
 app.use(cors({
   origin: process.env.NODE_ENV === 'production' 
-    ? process.env.REACT_APP_PRODUCTION_URL 
-    : true, // Allow all origins in development for local network access
+    ? [process.env.REACT_APP_PRODUCTION_URL, process.env.VERCEL_URL]
+    : true, // Allow all origins in development
   credentials: true
 }));
 app.use(express.json());
-app.use(express.static(path.join(__dirname, '../client/build')));
+
+// Serve static files from React build
+if (process.env.NODE_ENV === 'production') {
+  app.use(express.static(path.join(__dirname, '../client/build')));
+}
 
 // Store active rooms and users
 const rooms = new Map();
@@ -173,7 +192,12 @@ io.on('connection', (socket) => {
 
 // API routes
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'OK', timestamp: new Date().toISOString() });
+  res.json({ 
+    status: 'OK', 
+    timestamp: new Date().toISOString(),
+    environment: process.env.NODE_ENV || 'development',
+    version: '1.0.0'
+  });
 });
 
 app.get('/api/rooms/:roomId', (req, res) => {
@@ -187,16 +211,25 @@ app.get('/api/rooms/:roomId', (req, res) => {
   });
 });
 
-// Serve React app for all other routes
-app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, '../client/build/index.html'));
-});
+// Serve React app for all other routes (production only)
+if (process.env.NODE_ENV === 'production') {
+  app.get('*', (req, res) => {
+    res.sendFile(path.join(__dirname, '../client/build/index.html'));
+  });
+}
 
 const PORT = process.env.PORT || 3001;
 const HOST = process.env.HOST || '0.0.0.0';
 
-server.listen(PORT, HOST, () => {
-  console.log(`Server running on http://${HOST}:${PORT}`);
-  console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
-  console.log(`Access from other devices: http://[YOUR_LOCAL_IP]:${PORT}`);
-});
+// Only start the server if not in Vercel environment
+if (process.env.NODE_ENV !== 'production' || !process.env.VERCEL) {
+  server.listen(PORT, HOST, () => {
+    console.log(`Server running on http://${HOST}:${PORT}`);
+    console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
+    if (process.env.NODE_ENV === 'development') {
+      console.log(`Access from other devices: http://[YOUR_LOCAL_IP]:${PORT}`);
+    }
+  });
+}
+
+module.exports = app;

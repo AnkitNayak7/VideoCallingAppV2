@@ -50,7 +50,7 @@ const App = () => {
         isVideoOff
       };
 
-      // Add remote participants
+      // Add remote participants from streams
       const remoteParticipants = Array.from(remoteStreams.entries()).map(([socketId, stream]) => {
         const user = roomUsers.find(u => u.socketId === socketId);
         return {
@@ -64,9 +64,19 @@ const App = () => {
         };
       });
 
-      // Add participants from roomUsers who don't have streams yet
+      // Add participants from roomUsers who don't have streams yet (excluding local user)
       const participantsWithoutStreams = roomUsers
-        .filter(user => !remoteStreams.has(user.socketId))
+        .filter(user => {
+          // Exclude if user already has a stream
+          if (remoteStreams.has(user.socketId)) {
+            return false;
+          }
+          // Exclude if this is the local user (check by socketId or username)
+          if (user.socketId === socket?.id || user.username === username) {
+            return false;
+          }
+          return true;
+        })
         .map(user => ({
           id: user.socketId,
           socketId: user.socketId,
@@ -79,7 +89,7 @@ const App = () => {
 
       const allParticipants = [localParticipant, ...remoteParticipants, ...participantsWithoutStreams];
       
-      // Remove duplicates based on socketId
+      // Remove duplicates based on socketId (extra safety)
       const uniqueParticipants = allParticipants.filter((participant, index, self) => 
         index === self.findIndex(p => p.socketId === participant.socketId)
       );
@@ -88,17 +98,26 @@ const App = () => {
     };
 
     updateParticipants();
-  }, [roomUsers, remoteStreams, username, localStream, isMuted, isVideoOff]);
+  }, [roomUsers, remoteStreams, username, localStream, isMuted, isVideoOff, socket]);
 
   useEffect(() => {
     // Initialize socket connection
-    const serverUrl = process.env.NODE_ENV === 'production' 
-      ? process.env.REACT_APP_PRODUCTION_URL 
-      : window.location.hostname === 'localhost' 
-        ? 'http://localhost:3001'
-        : `http://${window.location.hostname}:3001`;
+    let serverUrl;
     
-    const newSocket = io(serverUrl);
+    if (process.env.NODE_ENV === 'production') {
+      // In production, use the same domain as the client
+      serverUrl = window.location.origin;
+    } else {
+      // In development, use localhost:3001
+      serverUrl = `http://${window.location.hostname}:3001`;
+    }
+    
+    console.log('Connecting to server at:', serverUrl);
+    const newSocket = io(serverUrl, {
+      transports: ['websocket', 'polling'],
+      upgrade: true,
+      rememberUpgrade: true
+    });
     setSocket(newSocket);
 
     return () => {
@@ -233,23 +252,41 @@ const App = () => {
 
   const handleUserJoined = async (data) => {
     console.log('User joined:', data);
-    // Wait a bit for local stream to be available
-    if (localStream) {
-      await createPeerConnection(data.socketId);
-    } else {
-      console.log('Local stream not available yet, will retry in 1 second');
-      setTimeout(async () => {
-        if (localStream) {
-          await createPeerConnection(data.socketId);
-        } else {
-          console.log('Local stream still not available after retry');
-        }
-      }, 1000);
+    // Don't create peer connection with ourselves
+    if (data.socketId === socket?.id) {
+      console.log('Ignoring join event from ourselves');
+      return;
     }
+    
+    // Wait for local stream to be available with retry logic
+    const waitForLocalStream = async (retries = 3) => {
+      if (localStream) {
+        await createPeerConnection(data.socketId);
+        return;
+      }
+      
+      if (retries > 0) {
+        console.log(`Local stream not available yet, retrying in 1 second (${retries} retries left)`);
+        setTimeout(async () => {
+          await waitForLocalStream(retries - 1);
+        }, 1000);
+      } else {
+        console.log('Local stream not available after all retries');
+      }
+    };
+    
+    await waitForLocalStream();
   };
 
   const handleUserLeft = (data) => {
     console.log('User left:', data);
+    
+    // Don't handle leave events from ourselves
+    if (data.socketId === socket?.id) {
+      console.log('Ignoring leave event from ourselves');
+      return;
+    }
+    
     if (peerConnections.current.has(data.socketId)) {
       peerConnections.current.get(data.socketId).close();
       peerConnections.current.delete(data.socketId);
@@ -268,19 +305,52 @@ const App = () => {
     setRoomUsers(users);
     
     // Create peer connections for existing users if we have a local stream
-    if (localStream && users.length > 0) {
-      users.forEach(async (user) => {
-        const socketId = user.socketId || user.userId;
-        if (socketId && !peerConnections.current.has(socketId)) {
-          console.log('Creating peer connection for existing user:', socketId);
-          await createPeerConnection(socketId);
+    if (users.length > 0) {
+      const createConnectionsForUsers = async (retries = 3) => {
+        if (localStream) {
+          users.forEach(async (user) => {
+            const socketId = user.socketId || user.userId;
+            // Don't create peer connection with ourselves
+            if (socketId && socketId !== socket?.id && !peerConnections.current.has(socketId)) {
+              console.log('Creating peer connection for existing user:', socketId);
+              await createPeerConnection(socketId);
+            }
+          });
+        } else if (retries > 0) {
+          console.log(`Local stream not available yet, retrying in 1 second (${retries} retries left)`);
+          setTimeout(() => {
+            createConnectionsForUsers(retries - 1);
+          }, 1000);
+        } else {
+          console.log('Local stream not available after all retries');
         }
-      });
+      };
+      
+      createConnectionsForUsers();
     }
   };
 
   const createPeerConnection = async (socketId) => {
     console.log('Creating peer connection for socketId:', socketId);
+    
+    // Don't create peer connection with ourselves
+    if (socketId === socket?.id) {
+      console.log('Attempted to create peer connection with ourselves, ignoring');
+      return;
+    }
+    
+    // Check if connection already exists
+    if (peerConnections.current.has(socketId)) {
+      const existingConnection = peerConnections.current.get(socketId);
+      if (existingConnection.signalingState !== 'closed') {
+        console.log('Peer connection already exists for socketId:', socketId);
+        return;
+      } else {
+        // Clean up closed connection
+        peerConnections.current.delete(socketId);
+      }
+    }
+    
     const peerConnection = new RTCPeerConnection(iceServers);
     peerConnections.current.set(socketId, peerConnection);
 
@@ -361,6 +431,25 @@ const App = () => {
 
   const handleOffer = async (data) => {
     console.log('Received offer from socketId:', data.from);
+    
+    // Don't handle offers from ourselves
+    if (data.from === socket?.id) {
+      console.log('Ignoring offer from ourselves');
+      return;
+    }
+    
+    // Check if we already have a connection for this peer
+    if (peerConnections.current.has(data.from)) {
+      const existingConnection = peerConnections.current.get(data.from);
+      if (existingConnection.signalingState !== 'closed') {
+        console.log('Ignoring offer - connection already exists for socketId:', data.from);
+        return;
+      } else {
+        // Clean up closed connection
+        peerConnections.current.delete(data.from);
+      }
+    }
+    
     const peerConnection = new RTCPeerConnection(iceServers);
     peerConnections.current.set(data.from, peerConnection);
 
@@ -406,6 +495,15 @@ const App = () => {
     // Handle connection state changes
     peerConnection.onconnectionstatechange = () => {
       console.log('Connection state changed for socketId (offer):', data.from, 'State:', peerConnection.connectionState);
+      if (peerConnection.connectionState === 'failed' || peerConnection.connectionState === 'closed') {
+        console.log('Cleaning up failed/closed connection for socketId:', data.from);
+        peerConnections.current.delete(data.from);
+        setRemoteStreams(prev => {
+          const newStreams = new Map(prev);
+          newStreams.delete(data.from);
+          return newStreams;
+        });
+      }
     };
 
     // Handle ICE connection state changes
@@ -426,32 +524,75 @@ const App = () => {
       });
     } catch (error) {
       console.error('Error handling offer:', error);
+      // Clean up the connection on error
+      peerConnections.current.delete(data.from);
     }
   };
 
   const handleAnswer = async (data) => {
+    // Don't handle answers from ourselves
+    if (data.from === socket?.id) {
+      console.log('Ignoring answer from ourselves');
+      return;
+    }
+    
     const peerConnection = peerConnections.current.get(data.from);
     if (peerConnection) {
       try {
-        await peerConnection.setRemoteDescription(data.answer);
+        // Check if we're in the correct state to set remote description
+        if (peerConnection.signalingState === 'have-local-offer') {
+          console.log('Setting remote description for socketId:', data.from);
+          await peerConnection.setRemoteDescription(data.answer);
+        } else {
+          console.log('Ignoring answer - wrong signaling state:', peerConnection.signalingState, 'for socketId:', data.from);
+        }
       } catch (error) {
         console.error('Error handling answer:', error);
+        // If there's an error, try to clean up the connection
+        if (peerConnection.signalingState === 'closed') {
+          peerConnections.current.delete(data.from);
+        }
       }
+    } else {
+      console.log('No peer connection found for socketId:', data.from);
     }
   };
 
   const handleIceCandidate = async (data) => {
+    // Don't handle ICE candidates from ourselves
+    if (data.from === socket?.id) {
+      console.log('Ignoring ICE candidate from ourselves');
+      return;
+    }
+    
     const peerConnection = peerConnections.current.get(data.from);
     if (peerConnection) {
       try {
-        await peerConnection.addIceCandidate(data.candidate);
+        // Only add ICE candidate if the connection is in the right state
+        if (peerConnection.remoteDescription && peerConnection.remoteDescription.type) {
+          await peerConnection.addIceCandidate(data.candidate);
+        } else {
+          console.log('Ignoring ICE candidate - remote description not set for socketId:', data.from);
+        }
       } catch (error) {
         console.error('Error adding ICE candidate:', error);
+        // Don't log errors for already closed connections
+        if (peerConnection.connectionState !== 'closed') {
+          console.log('ICE candidate error for socketId:', data.from, 'State:', peerConnection.connectionState);
+        }
       }
+    } else {
+      console.log('No peer connection found for ICE candidate from socketId:', data.from);
     }
   };
 
   const handleUserAudioToggled = (data) => {
+    // Don't handle audio toggle events from ourselves
+    if (data.socketId === socket?.id) {
+      console.log('Ignoring audio toggle event from ourselves');
+      return;
+    }
+    
     // Handle remote user audio toggle
     console.log('Remote user audio toggled:', data);
     setParticipants(prev => 
@@ -464,6 +605,12 @@ const App = () => {
   };
 
   const handleUserVideoToggled = (data) => {
+    // Don't handle video toggle events from ourselves
+    if (data.socketId === socket?.id) {
+      console.log('Ignoring video toggle event from ourselves');
+      return;
+    }
+    
     // Handle remote user video toggle
     console.log('Remote user video toggled:', data);
     setParticipants(prev => 
@@ -624,9 +771,15 @@ const App = () => {
                   onLoadedMetadata={() => {
                     console.log('Video metadata loaded');
                     if (localVideoRef.current && localStream) {
-                      localVideoRef.current.play().catch(e => {
-                        console.error('Error playing video:', e);
-                      });
+                      const playPromise = localVideoRef.current.play();
+                      if (playPromise !== undefined) {
+                        playPromise.catch(e => {
+                          // Only log errors that aren't about interrupted play requests
+                          if (e.name !== 'AbortError' && !e.message.includes('interrupted')) {
+                            console.error('Error playing video:', e);
+                          }
+                        });
+                      }
                     }
                   }}
                   onCanPlay={() => {
@@ -644,9 +797,16 @@ const App = () => {
                     if (el && participant.stream) {
                       console.log('Setting remote video srcObject for:', participant.id);
                       el.srcObject = participant.stream;
-                      el.play().catch(e => {
-                        console.error('Error playing remote video:', e);
-                      });
+                      // Use a more robust play approach
+                      const playPromise = el.play();
+                      if (playPromise !== undefined) {
+                        playPromise.catch(e => {
+                          // Only log errors that aren't about interrupted play requests
+                          if (e.name !== 'AbortError' && !e.message.includes('interrupted')) {
+                            console.error('Error playing remote video:', e);
+                          }
+                        });
+                      }
                     }
                   }}
                   style={{

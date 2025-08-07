@@ -5,13 +5,16 @@
   "main": "server/index.js",
   "scripts": {
     "dev": "concurrently \"npm run server\" \"npm run client\"",
+    "dev:network": "concurrently \"npm run server\" \"npm run client:network\"",
     "server": "nodemon server/index.js",
     "client": "cd client && npm start",
+    "client:network": "cd client && npm run start:network",
     "build": "cd client && npm run build",
     "start": "node server/index.js",
-    "install-all": "npm install && cd client && npm install"
+    "install-all": "npm install && cd client && npm install",
+    "vercel-build": "cd client && npm run build"
   },
-  "keywords": ["video-calling", "webrtc", "react", "socket.io"],
+  "keywords": ["video-calling", "webrtc", "react", "socket.io", "vercel"],
   "author": "",
   "license": "MIT",
   "dependencies": {
@@ -24,5 +27,8 @@
   "devDependencies": {
     "nodemon": "^3.0.2",
     "concurrently": "^8.2.2"
+  },
+  "engines": {
+    "node": ">=14.0.0"
   }
 }
