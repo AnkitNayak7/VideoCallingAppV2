@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Camera Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            color: white;
+        }
+        .container {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 30px;
+            border-radius: 15px;
+            backdrop-filter: blur(10px);
+        }
+        video {
+            width: 100%;
+            max-width: 500px;
+            border-radius: 10px;
+            margin: 20px 0;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        .error {
+            background: #ff6b6b;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .success {
+            background: #4CAF50;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Camera Test</h1>
+        <p>This will test if your camera is accessible and working properly.</p>
+        
+        <button onclick="testCamera()">Test Camera</button>
+        <button onclick="stopCamera()">Stop Camera</button>
+        
+        <div id="status"></div>
+        <video id="video" autoplay playsinline muted></video>
+        
+        <div id="info"></div>
+    </div>
+
+    <script>
+        let stream = null;
+
+        async function testCamera() {
+            const statusDiv = document.getElementById('status');
+            const video = document.getElementById('video');
+            const infoDiv = document.getElementById('info');
+            
+            try {
+                statusDiv.innerHTML = '<div class="success">Requesting camera access...</div>';
+                
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: true,
+                    audio: true
+                });
+                
+                video.srcObject = stream;
+                
+                statusDiv.innerHTML = '<div class="success">✅ Camera access granted! You should see your video above.</div>';
+                
+                // Display stream info
+                const tracks = stream.getTracks();
+                let info = '<h3>Stream Information:</h3>';
+                tracks.forEach((track, index) => {
+                    const settings = track.getSettings();
+                    info += `<p><strong>Track ${index + 1} (${track.kind}):</strong></p>`;
+                    info += `<ul>`;
+                    info += `<li>Enabled: ${track.enabled}</li>`;
+                    if (settings.width) info += `<li>Width: ${settings.width}</li>`;
+                    if (settings.height) info += `<li>Height: ${settings.height}</li>`;
+                    if (settings.frameRate) info += `<li>Frame Rate: ${settings.frameRate}</li>`;
+                    info += `</ul>`;
+                });
+                infoDiv.innerHTML = info;
+                
+            } catch (error) {
+                console.error('Camera access error:', error);
+                statusDiv.innerHTML = `<div class="error">❌ Camera access failed: ${error.message}</div>`;
+                
+                if (error.name === 'NotAllowedError') {
+                    statusDiv.innerHTML += '<div class="error">Please allow camera access in your browser settings.</div>';
+                } else if (error.name === 'NotFoundError') {
+                    statusDiv.innerHTML += '<div class="error">No camera found. Please check if your camera is connected and not in use by another application.</div>';
+                } else if (error.name === 'NotReadableError') {
+                    statusDiv.innerHTML += '<div class="error">Camera is in use by another application. Please close other apps using the camera.</div>';
+                }
+            }
+        }
+
+        function stopCamera() {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                document.getElementById('video').srcObject = null;
+                document.getElementById('status').innerHTML = '<div class="success">Camera stopped</div>';
+                document.getElementById('info').innerHTML = '';
+            }
+        }
+
+        // Auto-test on page load
+        window.onload = function() {
+            setTimeout(testCamera, 1000);
+        };
+    </script>
+</body>
+</html>
